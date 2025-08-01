@@ -1,0 +1,455 @@
+<!--
+USIU Study Pod Booking Widget
+Author: Annric Flo Lum Wajor Teghen
+Lecturer: Dr. Lawrence Nderu
+
+Features:
+- Strict rule enforcement
+- Undo Last Booking (stack-based)
+- Live bookings table (event delegation for Remove)
+- Insights/stats panel (loops, not array helpers)
+- Edge case handling
+- Comments for marking
+-->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>USIU Library Pod Booking Widget</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body {
+      background: #f6f7fb;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      min-height: 100vh;
+      margin: 0;
+    }
+    .container {
+      max-width: 600px;
+      background: #fff;
+      margin: 40px auto;
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(40,50,80,0.07);
+      padding: 28px 22px 22px 22px;
+    }
+    h2 {
+      font-size: 2rem;
+      margin-top: 0;
+      color: #333b56;
+      letter-spacing: 1px;
+      text-align: center;
+    }
+    form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 10px;
+      align-items: center;
+      justify-content: center;
+    }
+    form select, form input[type="time"], form input[type="text"] {
+      flex: 1 0 120px;
+      padding: 8px 10px;
+      font-size: 1rem;
+      border-radius: 6px;
+      border: 1px solid #d3d8e6;
+      outline: none;
+      margin-bottom: 0;
+    }
+    button, .btn {
+      padding: 9px 22px;
+      border: none;
+      border-radius: 6px;
+      background: #4852e6;
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s;
+      margin-left: 0;
+      margin-top: 4px;
+    }
+    button:active, .btn:active {
+      background: #2a2fa0;
+    }
+    #undo-btn {
+      background: #f0ad4e;
+      color: #fff;
+      margin-left: 6px;
+    }
+    #undo-btn:active {
+      background: #e38d13;
+    }
+    #errors {
+      min-height: 24px;
+      color: #c22727;
+      background: #fdf3f3;
+      border-radius: 5px;
+      margin-bottom: 7px;
+      padding: 6px 8px;
+      font-size: 1rem;
+      text-align: center;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0 8px 0;
+      background: #fafaff;
+      border-radius: 8px;
+      box-shadow: 0 1px 4px rgba(50,60,100,0.04);
+      overflow: hidden;
+    }
+    thead {
+      background: #4852e6;
+      color: #fff;
+    }
+    th, td {
+      padding: 10px 7px;
+      text-align: center;
+      font-size: 1rem;
+      border-bottom: 1px solid #e5e8f1;
+    }
+    th {
+      font-weight: 600;
+      font-size: 1.02rem;
+      letter-spacing: 0.2px;
+    }
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+    .remove-btn {
+      background: #d82945;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      padding: 4px 13px;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    .remove-btn:active {
+      background: #a6142b;
+    }
+    .insights {
+      background: #f8fafc;
+      border-radius: 8px;
+      padding: 14px 14px 6px 14px;
+      margin-top: 12px;
+      font-size: 1.05rem;
+      color: #23254a;
+      box-shadow: 0 1px 3px rgba(50,60,80,0.06);
+    }
+    .insights h3 {
+      font-size: 1.08rem;
+      margin: 0 0 7px 0;
+      color: #34429b;
+      letter-spacing: 1px;
+    }
+    .insights ul {
+      margin: 0;
+      padding: 0 0 0 19px;
+    }
+    .insights li {
+      margin-bottom: 7px;
+    }
+    @media (max-width: 700px) {
+      .container { max-width: 99vw; padding: 10vw 2vw; }
+      th, td { font-size: 0.95rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>USIU Library Pod Booking Widget</h2>
+    <form id="booking-form" autocomplete="off">
+      <select id="pod-select" required></select>
+      <input type="time" id="time-input" min="08:00" max="19:00" step="3600" required>
+      <input type="text" id="student-ids-input" placeholder="Student IDs (e.g. SIT-001,SIT-045)" required>
+      <button type="submit">Book</button>
+      <button type="button" id="undo-btn">Undo Last Booking</button>
+    </form>
+    <div id="errors"></div>
+    <table id="bookings-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Pod</th>
+          <th>Time</th>
+          <th># Students</th>
+          <th>Student IDs</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- Bookings will appear here -->
+      </tbody>
+    </table>
+    <div class="insights" id="insights-panel"></div>
+  </div>
+  <script>
+    // --- DATA ---
+    const pods = [
+      { id: "POD-A", capacity: 4 },
+      { id: "POD-B", capacity: 4 },
+      { id: "POD-C", capacity: 4 },
+    ];
+    const initialBookings = [
+      { podId: "POD-A", time: "09:00", students: ["SIT-001", "SIT-045"] },
+      { podId: "POD-B", time: "10:00", students: ["SMC-210"] },
+    ];
+    let bookings = [];
+    let bookingHistoryStack = [];
+    let duplicateAttemptCount = 0;
+
+    function parseStudentIds(inputString) {
+      // Normalize to uppercase, trim, ignore empty
+      return inputString
+        .split(",")
+        .map(s => s.trim().toUpperCase())
+        .filter(Boolean);
+    }
+
+    function isWithinOperatingHours(timeString) {
+      return timeString >= "08:00" && timeString < "20:00";
+    }
+
+    function findBooking(podId, timeString) {
+      for (let i = 0; i < bookings.length; i++) {
+        if (bookings[i].podId === podId && bookings[i].time === timeString) {
+          return bookings[i];
+        }
+      }
+      return null;
+    }
+
+    function hasCrossPodClash(studentId, timeString, podId) {
+      for (let i = 0; i < bookings.length; i++) {
+        let b = bookings[i];
+        if (b.time === timeString && b.podId !== podId && b.students.indexOf(studentId) !== -1) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function round1(n) {
+      return Math.round(n * 10) / 10;
+    }
+
+    function renderPodSelect() {
+      const sel = document.getElementById('pod-select');
+      sel.innerHTML = '';
+      for (let i = 0; i < pods.length; i++) {
+        let opt = document.createElement('option');
+        opt.value = pods[i].id;
+        opt.textContent = pods[i].id;
+        sel.appendChild(opt);
+      }
+    }
+
+    function renderBookingsTable() {
+      const tbody = document.getElementById('bookings-table').querySelector('tbody');
+      tbody.innerHTML = '';
+      for (let i = 0; i < bookings.length; i++) {
+        let tr = document.createElement('tr');
+        let b = bookings[i];
+        tr.innerHTML = `
+          <td>${i + 1}</td>
+          <td>${b.podId}</td>
+          <td>${b.time}</td>
+          <td>${b.students.length}</td>
+          <td>${b.students.join(', ')}</td>
+          <td><button class="remove-btn" data-idx="${i}">Remove</button></td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    function recomputeInsights() {
+      let totalBookings = bookings.length;
+      let studentIds = [];
+      for (let i = 0; i < bookings.length; i++) {
+        let b = bookings[i];
+        for (let j = 0; j < b.students.length; j++) {
+          if (studentIds.indexOf(b.students[j]) === -1) {
+            studentIds.push(b.students[j]);
+          }
+        }
+      }
+      let hourCount = {};
+      let maxCount = 0, busiestHour = "-";
+      for (let i = 0; i < bookings.length; i++) {
+        let t = bookings[i].time;
+        hourCount[t] = (hourCount[t] || 0) + bookings[i].students.length;
+        if (hourCount[t] > maxCount) {
+          maxCount = hourCount[t];
+          busiestHour = t;
+        }
+      }
+      if (totalBookings === 0) busiestHour = "-";
+      let podStats = {};
+      for (let i = 0; i < pods.length; i++) {
+        podStats[pods[i].id] = { booked: 0, slots: 0 };
+      }
+      for (let i = 0; i < bookings.length; i++) {
+        let b = bookings[i];
+        podStats[b.podId].booked += b.students.length;
+        podStats[b.podId].slots += 1;
+      }
+      let podFillRates = [];
+      for (let i = 0; i < pods.length; i++) {
+        let id = pods[i].id;
+        let stat = podStats[id];
+        let fill = stat.slots > 0 ? round1((stat.booked / (pods[i].capacity * stat.slots)) * 100) : 0;
+        podFillRates.push(`${id}: ${fill}%`);
+      }
+      let insightsHTML = `
+        <h3>Daily Insights</h3>
+        <ul>
+          <li><b>Total bookings:</b> ${totalBookings}</li>
+          <li><b>Total unique students served:</b> ${studentIds.length}</li>
+          <li><b>Busiest hour:</b> ${busiestHour}</li>
+          <li><b>Fill rate per pod:</b> ${podFillRates.join(' | ')}</li>
+          <li><b>Flagged duplicate/cross-pod attempts:</b> ${duplicateAttemptCount}</li>
+        </ul>
+      `;
+      document.getElementById('insights-panel').innerHTML = insightsHTML;
+    }
+
+    function showError(msg) {
+      document.getElementById('errors').textContent = msg;
+    }
+    function clearError() {
+      document.getElementById('errors').textContent = '';
+    }
+
+    function tryBooking(podId, time, studentsInput) {
+      let students = parseStudentIds(studentsInput);
+      if (!isWithinOperatingHours(time)) {
+        showError('Time must be between 08:00 (inclusive) and 20:00 (exclusive).');
+        return false;
+      }
+      if (!podId) {
+        showError('Please select a pod.');
+        return false;
+      }
+      if (students.length === 0) {
+        showError('Please enter at least one valid student ID.');
+        return false;
+      }
+      if (students.length > 4) {
+        showError('You cannot book more than 4 students in a pod at once.');
+        return false;
+      }
+      let booking = findBooking(podId, time);
+      if (booking) {
+        for (let i = 0; i < students.length; i++) {
+          if (booking.students.indexOf(students[i]) !== -1) {
+            duplicateAttemptCount++;
+            showError(`Student ID "${students[i]}" already booked in ${podId} at ${time}.`);
+            return false;
+          }
+        }
+      }
+      for (let i = 0; i < students.length; i++) {
+        if (hasCrossPodClash(students[i], time, podId)) {
+          duplicateAttemptCount++;
+          showError(`Student ID "${students[i]}" already booked in another pod at ${time}.`);
+          return false;
+        }
+      }
+      let currentCount = booking ? booking.students.length : 0;
+      if (currentCount + students.length > 4) {
+        showError('Booking exceeds pod capacity (4 per hour).');
+        return false;
+      }
+      if (booking) {
+        for (let i = 0; i < students.length; i++) {
+          booking.students.push(students[i]);
+        }
+      } else {
+        bookings.push({ podId, time, students: students.slice() });
+      }
+      bookingHistoryStack.push({
+        podId, time, students: students.slice()
+      });
+      clearError();
+      return true;
+    }
+
+    document.getElementById('booking-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const podId = document.getElementById('pod-select').value;
+      const time = document.getElementById('time-input').value;
+      const studentsInput = document.getElementById('student-ids-input').value;
+      const success = tryBooking(podId, time, studentsInput);
+      if (success) {
+        renderBookingsTable();
+        recomputeInsights();
+        document.getElementById('student-ids-input').value = '';
+        document.getElementById('student-ids-input').focus();
+      }
+    });
+
+    document.getElementById('bookings-table').addEventListener('click', function (e) {
+      if (e.target.classList.contains('remove-btn')) {
+        const idx = parseInt(e.target.getAttribute('data-idx'));
+        bookings.splice(idx, 1);
+        renderBookingsTable();
+        recomputeInsights();
+        clearError();
+      }
+    });
+
+    document.getElementById('undo-btn').addEventListener('click', function () {
+      if (bookingHistoryStack.length === 0) {
+        showError('No bookings to undo.');
+        return;
+      }
+      const last = bookingHistoryStack.pop();
+      let found = false;
+      for (let i = 0; i < bookings.length; i++) {
+        if (bookings[i].podId === last.podId && bookings[i].time === last.time) {
+          // Remove only those students that were part of the last addition
+          let newStudents = [];
+          for (let j = 0; j < bookings[i].students.length; j++) {
+            if (last.students.indexOf(bookings[i].students[j]) === -1) {
+              newStudents.push(bookings[i].students[j]);
+            }
+          }
+          if (newStudents.length === 0) {
+            bookings.splice(i, 1);
+          } else {
+            bookings[i].students = newStudents;
+          }
+          found = true;
+          break;
+        }
+      }
+      renderBookingsTable();
+      recomputeInsights();
+      clearError();
+    });
+
+    // --- INITIALIZE ---
+    function initialize() {
+      renderPodSelect();
+      bookings = [];
+      for (let i = 0; i < initialBookings.length; i++) {
+        bookings.push({
+          podId: initialBookings[i].podId,
+          time: initialBookings[i].time,
+          students: initialBookings[i].students.slice()
+        });
+      }
+      bookingHistoryStack = [];
+      duplicateAttemptCount = 0;
+      renderBookingsTable();
+      recomputeInsights();
+      clearError();
+    }
+
+    initialize();
+  </script>
+</body>
+</html>
